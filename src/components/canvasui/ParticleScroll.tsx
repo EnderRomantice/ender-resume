@@ -38,12 +38,16 @@ export interface ParticleScrollOptions {
 }
 
 export interface ParticleScrollElements {
-  /** Canvas with layoutsubtree that hosts the HTML content. */
+  /** Canvas with drawable content (or legacy layoutsubtree). */
   source: HTMLCanvasElement;
   /** The scrollable element inside the source canvas that gets captured. */
   content: HTMLElement;
   /** Canvas the WebGL effect renders to. */
   output: HTMLCanvasElement;
+  /** Called once the first HTML capture has been uploaded. */
+  onReady?: () => void;
+  /** Restore ordinary DOM if HTML capture fails. */
+  onError?: () => void;
 }
 
 export interface ParticleScrollInstance {
@@ -81,7 +85,7 @@ type ElementImageContext = CanvasRenderingContext2D & {
     element: Element,
     x: number,
     y: number,
-  ) => DOMMatrix | null;
+  ) => DOMMatrix | null | void;
 };
 
 const HASH = `
@@ -283,7 +287,9 @@ export function createParticleScroll(
         if (transform) content.style.transform = transform.toString();
         contentDirty = true;
         wake();
-      } catch {}
+      } catch {
+        elements.onError?.();
+      }
     };
   }
 
@@ -431,7 +437,6 @@ export function createParticleScroll(
   function uploadContent() {
     if (!htmlInCanvas || !contentDirty) return;
     contentDirty = false;
-    introReady = true;
     syncBgColor();
     gl!.bindTexture(gl!.TEXTURE_2D, contentTexture);
     gl!.texImage2D(
@@ -443,6 +448,10 @@ export function createParticleScroll(
       source,
     );
     gl!.generateMipmap(gl!.TEXTURE_2D);
+    if (!introReady) {
+      introReady = true;
+      elements.onReady?.();
+    }
   }
 
   function rowTargetFor(docRowY: number) {
@@ -766,12 +775,29 @@ export function ParticleScroll({
     const content = contentRef.current;
     const output = outputRef.current;
     if (!source || !content || !output) return;
-    instanceRef.current = createParticleScroll(
-      { source, content, output },
-      initialOptions,
-    );
-    if (native && !instanceRef.current) setFailed(true);
+    // API presence alone does not guarantee that the browser can paint HTML.
+    // Never leave the entire page hidden inside an unpainted canvas.
+    const fallback = () => setFailed(true);
+    const paintTimeout = window.setTimeout(fallback, 3000);
+    output.addEventListener("webglcontextlost", fallback);
+    try {
+      instanceRef.current = createParticleScroll(
+        {
+          source,
+          content,
+          output,
+          onReady: () => window.clearTimeout(paintTimeout),
+          onError: fallback,
+        },
+        initialOptions,
+      );
+      if (!instanceRef.current) fallback();
+    } catch {
+      fallback();
+    }
     return () => {
+      window.clearTimeout(paintTimeout);
+      output.removeEventListener("webglcontextlost", fallback);
       instanceRef.current?.destroy();
       instanceRef.current = null;
     };
@@ -839,6 +865,7 @@ export function ParticleScroll({
         ref={sourceRef}
         // @ts-expect-error experimental html-in-canvas attribute
         layoutsubtree="true"
+        content="drawable"
         suppressHydrationWarning
         style={
           native
@@ -849,6 +876,7 @@ export function ParticleScroll({
         {native ? (
           <div
             ref={contentRef}
+            {...{ drawable: "" }}
             style={{
               position: "relative",
               width: "100%",
