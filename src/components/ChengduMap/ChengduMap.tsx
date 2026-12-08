@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { Map as MapLibreMap, Marker as MapLibreMarker } from 'maplibre-gl';
 import styles from './ChengduMap.module.css';
 
@@ -11,6 +11,7 @@ const announceMapReady = () => window.dispatchEvent(new Event('ender:map-ready')
 export type ChengduMapHandle = { redraw: () => void };
 
 export default function ChengduMap({ paused = false, ref }: { paused?: boolean; ref?: Ref<ChengduMapHandle> }) {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markerRefs = useRef<MapLibreMarker[]>([]);
@@ -56,6 +57,13 @@ export default function ChengduMap({ paused = false, ref }: { paused?: boolean; 
     let cancelled = false;
     let lastDirection: 'in' | 'out' | null = null;
     let streak = 0;
+    let resizeObserver: ResizeObserver | undefined;
+    const failLoading = () => {
+      if (cancelled) return;
+      setStatus('error');
+      announceMapReady();
+    };
+    const loadTimeout = window.setTimeout(failLoading, 15000);
 
     const stopAutoZoom = () => {
       if (zoomTimerRef.current) {
@@ -129,19 +137,27 @@ export default function ChengduMap({ paused = false, ref }: { paused?: boolean; 
           .addTo(map),
       ];
       map.once('load', () => {
-        map.once('idle', () => {
-          startAutoZoom(map);
-          announceMapReady();
-        });
+        if (cancelled) return;
+        window.clearTimeout(loadTimeout);
+        setStatus('ready');
+        startAutoZoom(map);
+        announceMapReady();
       });
 
       mapRef.current = map;
+      resizeObserver = new ResizeObserver(() => map.resize());
+      resizeObserver.observe(containerRef.current);
     };
 
-    mountMap().catch(announceMapReady);
+    mountMap().catch(() => {
+      window.clearTimeout(loadTimeout);
+      failLoading();
+    });
 
     return () => {
       cancelled = true;
+      window.clearTimeout(loadTimeout);
+      resizeObserver?.disconnect();
       stopAutoZoom();
       markerRefs.current.forEach((marker) => marker.remove());
       mapRef.current?.remove();
@@ -151,8 +167,12 @@ export default function ChengduMap({ paused = false, ref }: { paused?: boolean; 
   }, []);
 
   return (
-    <div className={styles.mapShell} aria-label="Map centered on Longquanyi, Chengdu, China">
-      <div className={styles.loading}>Loading Chengdu map</div>
+    <div className={styles.mapShell} data-map-status={status} aria-label="Map centered on Longquanyi, Chengdu, China">
+      {status !== 'ready' && (
+        <div className={styles.loading} role="status">
+          {status === 'error' ? 'Map unavailable · Longquanyi, Chengdu' : 'Loading Chengdu map'}
+        </div>
+      )}
       <div ref={containerRef} className={styles.map} />
       <div className={styles.plate}>
         <span className={styles.city}>Longquanyi, Chengdu</span>

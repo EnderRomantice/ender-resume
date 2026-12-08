@@ -1,6 +1,5 @@
 import Image from "next/image";
 import GlobalLoadingScreen from "@/components/LoadingScreen/GlobalLoadingScreen";
-import PageParticleScroll from "@/components/PageParticleScroll/PageParticleScroll";
 import PortfolioAgent from "@/components/PortfolioAgent/PortfolioAgent";
 import OpenSourceGrid from "@/components/OpenSourceGrid/OpenSourceGrid";
 import githubSnapshot from "@/data/github-portfolio.json";
@@ -157,7 +156,6 @@ export default function Home() {
         </div>
       </nav>
 
-      <PageParticleScroll>
         {/* Hero */}
         <header className={styles.hero}>
         <div className={styles.heroLeft}>
@@ -268,7 +266,6 @@ export default function Home() {
           </div>
         </footer>
         </main>
-      </PageParticleScroll>
       <GlobalLoadingScreen />
     </div>
   );
